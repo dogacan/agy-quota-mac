@@ -22,7 +22,7 @@ struct QuotaPopoverView: View {
                             category: .gemini,
                             iconName: "sparkles",
                             quota: viewModel.snapshot?.gemini,
-                            metric: viewModel.menuBarMetric,
+                            metric: viewModel.cardSummaryMetric(for: .gemini),
                             now: viewModel.now,
                             isErrorState: viewModel.lastError != nil
                         )
@@ -31,7 +31,7 @@ struct QuotaPopoverView: View {
                             category: .thirdParty,
                             iconName: "square.stack.3d.up",
                             quota: viewModel.snapshot?.thirdParty,
-                            metric: viewModel.menuBarMetric,
+                            metric: viewModel.cardSummaryMetric(for: .thirdParty),
                             now: viewModel.now,
                             isErrorState: viewModel.lastError != nil
                         )
@@ -229,17 +229,9 @@ struct QuotaPopoverView: View {
                 .labelsHidden()
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Show Value")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Picker("Show Value", selection: $viewModel.menuBarMetric) {
-                    ForEach(MenuBarMetric.allCases) { metric in
-                        Text(metric.displayName).tag(metric)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+            VStack(alignment: .leading, spacing: 6) {
+                slotPickerRow(title: "Ring 1", selection: $viewModel.firstSlot)
+                slotPickerRow(title: "Ring 2", selection: $viewModel.secondSlot)
             }
 
             VStack(alignment: .leading, spacing: 4) {
@@ -253,6 +245,16 @@ struct QuotaPopoverView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+            }
+
+            HStack {
+                Text("Show Provider Labels")
+                    .font(.caption)
+                Spacer()
+                Toggle("", isOn: $viewModel.showProviderLabels)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
             }
 
             HStack {
@@ -326,6 +328,30 @@ struct QuotaPopoverView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+        }
+    }
+
+    private func slotPickerRow(title: String, selection: Binding<MenuBarSlot>) -> some View {
+        HStack {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Picker(title, selection: selection) {
+                ForEach(MenuBarMetric.allCases) { metric in
+                    let slot = MenuBarSlot(category: .gemini, metric: metric)
+                    Text(slot.displayName).tag(slot)
+                }
+                Divider()
+                ForEach(MenuBarMetric.allCases) { metric in
+                    let slot = MenuBarSlot(category: .thirdParty, metric: metric)
+                    Text(slot.displayName).tag(slot)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            .frame(width: 170)
         }
     }
 

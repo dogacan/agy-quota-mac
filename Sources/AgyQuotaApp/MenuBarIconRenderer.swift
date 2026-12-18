@@ -7,33 +7,52 @@ enum MenuBarIconRenderer {
     private static let horizontalPadding: CGFloat = 2
     private static let itemGap: CGFloat = 8
 
+    private struct RenderedSlot {
+        let percent: Int?
+        let textLabel: String
+        let ringBadge: String
+    }
+
     static func render(
         snapshot: QuotaSnapshot?,
         style: MenuBarStyle,
-        metric: MenuBarMetric,
+        firstSlot: MenuBarSlot,
+        secondSlot: MenuBarSlot,
+        showProviderLabels: Bool,
         monochrome: Bool
     ) -> NSImage {
-        let geminiPercent = snapshot?.gemini?.percent(for: metric)
-        let thirdPartyPercent = snapshot?.thirdParty?.percent(for: metric)
+        let includeMetric = firstSlot.category == secondSlot.category || firstSlot.metric != secondSlot.metric
+        let useMetricBadge = firstSlot.category == secondSlot.category || (!showProviderLabels && includeMetric)
+
+        let first = RenderedSlot(
+            percent: snapshot?.percent(for: firstSlot),
+            textLabel: firstSlot.menuBarLabel(includeProvider: showProviderLabels, includeMetric: includeMetric),
+            ringBadge: firstSlot.ringBadge(includeProvider: showProviderLabels, useMetricBadge: useMetricBadge)
+        )
+        let second = RenderedSlot(
+            percent: snapshot?.percent(for: secondSlot),
+            textLabel: secondSlot.menuBarLabel(includeProvider: showProviderLabels, includeMetric: includeMetric),
+            ringBadge: secondSlot.ringBadge(includeProvider: showProviderLabels, useMetricBadge: useMetricBadge)
+        )
 
         let image: NSImage
         switch style {
         case .ringsAndPercent:
             image = renderRingsAndPercent(
-                gemini: geminiPercent,
-                thirdParty: thirdPartyPercent,
+                first: first,
+                second: second,
                 monochrome: monochrome
             )
         case .ringsOnly:
             image = renderRingsOnly(
-                gemini: geminiPercent,
-                thirdParty: thirdPartyPercent,
+                first: first,
+                second: second,
                 monochrome: monochrome
             )
         case .numbersOnly:
             image = renderNumbersOnly(
-                gemini: geminiPercent,
-                thirdParty: thirdPartyPercent,
+                first: first,
+                second: second,
                 monochrome: monochrome
             )
         }
@@ -45,62 +64,62 @@ enum MenuBarIconRenderer {
     // MARK: - Styles
 
     private static func renderRingsAndPercent(
-        gemini: Int?,
-        thirdParty: Int?,
+        first: RenderedSlot,
+        second: RenderedSlot,
         monochrome: Bool
     ) -> NSImage {
         let ringSize: CGFloat = 13
         let ringTextGap: CGFloat = 4
         let font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
 
-        let gValue = gemini.map { "\($0)%" } ?? "--"
-        let tpValue = thirdParty.map { "\($0)%" } ?? "--"
-        let gText = "\(QuotaCategory.gemini.shortLabel) \(gValue)"
-        let tpText = "\(QuotaCategory.thirdParty.shortLabel) \(tpValue)"
+        let firstValue = first.percent.map { "\($0)%" } ?? "--"
+        let secondValue = second.percent.map { "\($0)%" } ?? "--"
+        let firstText = first.textLabel.isEmpty ? firstValue : "\(first.textLabel) \(firstValue)"
+        let secondText = second.textLabel.isEmpty ? secondValue : "\(second.textLabel) \(secondValue)"
 
-        let gSize = measureText(gText, font: font)
-        let tpSize = measureText(tpText, font: font)
+        let firstSize = measureText(firstText, font: font)
+        let secondSize = measureText(secondText, font: font)
 
         let totalWidth = ceil(
             horizontalPadding * 2
-            + ringSize + ringTextGap + gSize.width
+            + ringSize + ringTextGap + firstSize.width
             + itemGap
-            + ringSize + ringTextGap + tpSize.width
+            + ringSize + ringTextGap + secondSize.width
         )
 
         return NSImage(size: NSSize(width: totalWidth, height: barHeight), flipped: false) { _ in
             let textColor = primaryTextColor(monochrome: monochrome)
             var x = horizontalPadding
 
-            let gRingRect = NSRect(
+            let firstRingRect = NSRect(
                 x: x,
                 y: (barHeight - ringSize) / 2.0,
                 width: ringSize,
                 height: ringSize
             )
-            drawRing(in: gRingRect, percent: gemini, lineWidth: 2.2, monochrome: monochrome)
+            drawRing(in: firstRingRect, percent: first.percent, lineWidth: 2.2, monochrome: monochrome)
             x += ringSize + ringTextGap
 
             drawText(
-                gText,
-                at: NSPoint(x: x, y: (barHeight - gSize.height) / 2.0),
+                firstText,
+                at: NSPoint(x: x, y: (barHeight - firstSize.height) / 2.0),
                 font: font,
                 color: textColor
             )
-            x += gSize.width + itemGap
+            x += firstSize.width + itemGap
 
-            let tpRingRect = NSRect(
+            let secondRingRect = NSRect(
                 x: x,
                 y: (barHeight - ringSize) / 2.0,
                 width: ringSize,
                 height: ringSize
             )
-            drawRing(in: tpRingRect, percent: thirdParty, lineWidth: 2.2, monochrome: monochrome)
+            drawRing(in: secondRingRect, percent: second.percent, lineWidth: 2.2, monochrome: monochrome)
             x += ringSize + ringTextGap
 
             drawText(
-                tpText,
-                at: NSPoint(x: x, y: (barHeight - tpSize.height) / 2.0),
+                secondText,
+                at: NSPoint(x: x, y: (barHeight - secondSize.height) / 2.0),
                 font: font,
                 color: textColor
             )
@@ -110,8 +129,8 @@ enum MenuBarIconRenderer {
     }
 
     private static func renderRingsOnly(
-        gemini: Int?,
-        thirdParty: Int?,
+        first: RenderedSlot,
+        second: RenderedSlot,
         monochrome: Bool
     ) -> NSImage {
         let ringSize: CGFloat = 15
@@ -123,59 +142,67 @@ enum MenuBarIconRenderer {
             let textColor = primaryTextColor(monochrome: monochrome)
             let y = (barHeight - ringSize) / 2.0
 
-            let gRect = NSRect(x: horizontalPadding, y: y, width: ringSize, height: ringSize)
-            drawRing(in: gRect, percent: gemini, lineWidth: 2.1, monochrome: monochrome)
-            drawCenteredText(QuotaCategory.gemini.compactLetter, in: gRect, font: letterFont, color: textColor)
+            let firstRect = NSRect(x: horizontalPadding, y: y, width: ringSize, height: ringSize)
+            drawRing(in: firstRect, percent: first.percent, lineWidth: 2.1, monochrome: monochrome)
+            if !first.ringBadge.isEmpty {
+                drawCenteredText(first.ringBadge, in: firstRect, font: letterFont, color: textColor)
+            }
 
-            let tpRect = NSRect(x: horizontalPadding + ringSize + ringGap, y: y, width: ringSize, height: ringSize)
-            drawRing(in: tpRect, percent: thirdParty, lineWidth: 2.1, monochrome: monochrome)
-            drawCenteredText(QuotaCategory.thirdParty.compactLetter, in: tpRect, font: letterFont, color: textColor)
+            let secondRect = NSRect(x: horizontalPadding + ringSize + ringGap, y: y, width: ringSize, height: ringSize)
+            drawRing(in: secondRect, percent: second.percent, lineWidth: 2.1, monochrome: monochrome)
+            if !second.ringBadge.isEmpty {
+                drawCenteredText(second.ringBadge, in: secondRect, font: letterFont, color: textColor)
+            }
 
             return true
         }
     }
 
     private static func renderNumbersOnly(
-        gemini: Int?,
-        thirdParty: Int?,
+        first: RenderedSlot,
+        second: RenderedSlot,
         monochrome: Bool
     ) -> NSImage {
         let font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
-        let gPrefix = "\(QuotaCategory.gemini.shortLabel) "
-        let gValue = gemini.map { "\($0)%" } ?? "--"
-        let tpPrefix = "\(QuotaCategory.thirdParty.shortLabel) "
-        let tpValue = thirdParty.map { "\($0)%" } ?? "--"
+        let firstPrefix = first.textLabel.isEmpty ? "" : "\(first.textLabel) "
+        let firstValue = first.percent.map { "\($0)%" } ?? "--"
+        let secondPrefix = second.textLabel.isEmpty ? "" : "\(second.textLabel) "
+        let secondValue = second.percent.map { "\($0)%" } ?? "--"
 
-        let gPrefixSize = measureText(gPrefix, font: font)
-        let gValueSize = measureText(gValue, font: font)
-        let tpPrefixSize = measureText(tpPrefix, font: font)
-        let tpValueSize = measureText(tpValue, font: font)
+        let firstPrefixSize = firstPrefix.isEmpty ? .zero : measureText(firstPrefix, font: font)
+        let firstValueSize = measureText(firstValue, font: font)
+        let secondPrefixSize = secondPrefix.isEmpty ? .zero : measureText(secondPrefix, font: font)
+        let secondValueSize = measureText(secondValue, font: font)
 
         let totalWidth = ceil(
             horizontalPadding * 2
-            + gPrefixSize.width + gValueSize.width
+            + firstPrefixSize.width + firstValueSize.width
             + itemGap
-            + tpPrefixSize.width + tpValueSize.width
+            + secondPrefixSize.width + secondValueSize.width
         )
 
         return NSImage(size: NSSize(width: totalWidth, height: barHeight), flipped: false) { _ in
             let labelColor = primaryTextColor(monochrome: monochrome)
-            let gColor = statusNSColor(for: gemini, monochrome: monochrome)
-            let tpColor = statusNSColor(for: thirdParty, monochrome: monochrome)
+            let firstColor = statusNSColor(for: first.percent, monochrome: monochrome)
+            let secondColor = statusNSColor(for: second.percent, monochrome: monochrome)
 
             var x = horizontalPadding
-            let y = (barHeight - gPrefixSize.height) / 2.0
+            let y = (barHeight - firstValueSize.height) / 2.0
 
-            drawText(gPrefix, at: NSPoint(x: x, y: y), font: font, color: labelColor)
-            x += gPrefixSize.width
+            if !firstPrefix.isEmpty {
+                drawText(firstPrefix, at: NSPoint(x: x, y: y), font: font, color: labelColor)
+                x += firstPrefixSize.width
+            }
 
-            drawText(gValue, at: NSPoint(x: x, y: y), font: font, color: gColor)
-            x += gValueSize.width + itemGap
+            drawText(firstValue, at: NSPoint(x: x, y: y), font: font, color: firstColor)
+            x += firstValueSize.width + itemGap
 
-            drawText(tpPrefix, at: NSPoint(x: x, y: y), font: font, color: labelColor)
-            x += tpPrefixSize.width
+            if !secondPrefix.isEmpty {
+                drawText(secondPrefix, at: NSPoint(x: x, y: y), font: font, color: labelColor)
+                x += secondPrefixSize.width
+            }
 
-            drawText(tpValue, at: NSPoint(x: x, y: y), font: font, color: tpColor)
+            drawText(secondValue, at: NSPoint(x: x, y: y), font: font, color: secondColor)
 
             return true
         }

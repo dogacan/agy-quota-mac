@@ -8,16 +8,22 @@ import ServiceManagement
 final class QuotaViewModel: ObservableObject {
     private enum DefaultsKey {
         static let menuBarStyle = "menuBarStyle"
-        static let menuBarMetric = "menuBarMetric"
+        static let legacyMenuBarMetric = "menuBarMetric"
+        static let firstSlot = "menuBarFirstSlot"
+        static let secondSlot = "menuBarSecondSlot"
+        static let showProviderLabels = "showProviderLabels"
         static let monochromeIcons = "monochromeIcons"
         static let refreshInterval = "refreshIntervalSeconds"
         static let customAgyPath = "customAgyPath"
     }
 
     private struct MenuBarIconKey: Equatable {
-        let geminiPercent: Int?
-        let thirdPartyPercent: Int?
+        let firstSlot: MenuBarSlot
+        let secondSlot: MenuBarSlot
+        let firstPercent: Int?
+        let secondPercent: Int?
         let style: MenuBarStyle
+        let showProviderLabels: Bool
         let monochrome: Bool
     }
 
@@ -42,9 +48,23 @@ final class QuotaViewModel: ObservableObject {
         }
     }
 
-    @Published var menuBarMetric: MenuBarMetric {
+    @Published var firstSlot: MenuBarSlot {
         didSet {
-            UserDefaults.standard.set(menuBarMetric.rawValue, forKey: DefaultsKey.menuBarMetric)
+            UserDefaults.standard.set(firstSlot.rawValue, forKey: DefaultsKey.firstSlot)
+            updateMenuBarIconIfNeeded()
+        }
+    }
+
+    @Published var secondSlot: MenuBarSlot {
+        didSet {
+            UserDefaults.standard.set(secondSlot.rawValue, forKey: DefaultsKey.secondSlot)
+            updateMenuBarIconIfNeeded()
+        }
+    }
+
+    @Published var showProviderLabels: Bool {
+        didSet {
+            UserDefaults.standard.set(showProviderLabels, forKey: DefaultsKey.showProviderLabels)
             updateMenuBarIconIfNeeded()
         }
     }
@@ -87,14 +107,31 @@ final class QuotaViewModel: ObservableObject {
             initialStyle = .ringsAndPercent
         }
 
-        let initialMetric: MenuBarMetric
-        if let rawMetric = defaults.string(forKey: DefaultsKey.menuBarMetric),
+        let legacyMetric: MenuBarMetric
+        if let rawMetric = defaults.string(forKey: DefaultsKey.legacyMenuBarMetric),
            let parsedMetric = MenuBarMetric(rawValue: rawMetric) {
-            initialMetric = parsedMetric
+            legacyMetric = parsedMetric
         } else {
-            initialMetric = .lowest
+            legacyMetric = .lowest
         }
 
+        let initialFirstSlot: MenuBarSlot
+        if let rawFirst = defaults.string(forKey: DefaultsKey.firstSlot),
+           let parsedFirst = MenuBarSlot(rawValue: rawFirst) {
+            initialFirstSlot = parsedFirst
+        } else {
+            initialFirstSlot = MenuBarSlot(category: .gemini, metric: legacyMetric)
+        }
+
+        let initialSecondSlot: MenuBarSlot
+        if let rawSecond = defaults.string(forKey: DefaultsKey.secondSlot),
+           let parsedSecond = MenuBarSlot(rawValue: rawSecond) {
+            initialSecondSlot = parsedSecond
+        } else {
+            initialSecondSlot = MenuBarSlot(category: .thirdParty, metric: legacyMetric)
+        }
+
+        let initialShowProviderLabels = defaults.object(forKey: DefaultsKey.showProviderLabels) as? Bool ?? true
         let initialMonochrome = defaults.object(forKey: DefaultsKey.monochromeIcons) as? Bool ?? false
 
         let initialRefreshInterval: RefreshIntervalOption
@@ -108,22 +145,29 @@ final class QuotaViewModel: ObservableObject {
         let initialCustomPath = defaults.string(forKey: DefaultsKey.customAgyPath) ?? ""
 
         self.menuBarStyle = initialStyle
-        self.menuBarMetric = initialMetric
+        self.firstSlot = initialFirstSlot
+        self.secondSlot = initialSecondSlot
+        self.showProviderLabels = initialShowProviderLabels
         self.monochromeIcons = initialMonochrome
         self.refreshInterval = initialRefreshInterval
         self.customAgyPath = initialCustomPath
         self.launchAtLoginEnabled = Self.currentLaunchAtLoginState()
 
         self.lastIconKey = MenuBarIconKey(
-            geminiPercent: nil,
-            thirdPartyPercent: nil,
+            firstSlot: initialFirstSlot,
+            secondSlot: initialSecondSlot,
+            firstPercent: nil,
+            secondPercent: nil,
             style: initialStyle,
+            showProviderLabels: initialShowProviderLabels,
             monochrome: initialMonochrome
         )
         self.menuBarIcon = MenuBarIconRenderer.render(
             snapshot: nil,
             style: initialStyle,
-            metric: initialMetric,
+            firstSlot: initialFirstSlot,
+            secondSlot: initialSecondSlot,
+            showProviderLabels: initialShowProviderLabels,
             monochrome: initialMonochrome
         )
 
@@ -246,11 +290,26 @@ final class QuotaViewModel: ObservableObject {
         clockTask = nil
     }
 
+    /// Chooses the summary metric shown in a category card's header ring.
+    func cardSummaryMetric(for category: QuotaCategory) -> MenuBarMetric {
+        let matching = [firstSlot, secondSlot].filter { $0.category == category }
+        if matching.count == 1 {
+            return matching[0].metric
+        }
+        if matching.count == 2 && matching[0].metric == matching[1].metric {
+            return matching[0].metric
+        }
+        return .lowest
+    }
+
     private func updateMenuBarIconIfNeeded() {
         let newKey = MenuBarIconKey(
-            geminiPercent: snapshot?.gemini?.percent(for: menuBarMetric),
-            thirdPartyPercent: snapshot?.thirdParty?.percent(for: menuBarMetric),
+            firstSlot: firstSlot,
+            secondSlot: secondSlot,
+            firstPercent: snapshot?.percent(for: firstSlot),
+            secondPercent: snapshot?.percent(for: secondSlot),
             style: menuBarStyle,
+            showProviderLabels: showProviderLabels,
             monochrome: monochromeIcons
         )
         guard newKey != lastIconKey else { return }
@@ -258,7 +317,9 @@ final class QuotaViewModel: ObservableObject {
         menuBarIcon = MenuBarIconRenderer.render(
             snapshot: snapshot,
             style: menuBarStyle,
-            metric: menuBarMetric,
+            firstSlot: firstSlot,
+            secondSlot: secondSlot,
+            showProviderLabels: showProviderLabels,
             monochrome: monochromeIcons
         )
     }
