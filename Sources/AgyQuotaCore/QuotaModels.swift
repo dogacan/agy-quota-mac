@@ -34,6 +34,16 @@ public enum QuotaCategory: String, Sendable, Equatable, CaseIterable {
             return "Claude & GPT Models"
         }
     }
+
+    /// Concise provider name used in compact option pickers.
+    public var pickerLabel: String {
+        switch self {
+        case .gemini:
+            return "Gemini"
+        case .thirdParty:
+            return "3rd Party"
+        }
+    }
 }
 
 /// Time window classification for an individual quota line.
@@ -102,6 +112,94 @@ public enum MenuBarMetric: String, CaseIterable, Identifiable, Sendable {
         case .weekly:
             return "Weekly"
         }
+    }
+
+    /// Short suffix used in menu bar text modes when slots need metric disambiguation.
+    public var shortLabel: String {
+        switch self {
+        case .lowest:
+            return "Min"
+        case .fiveHour:
+            return "5h"
+        case .weekly:
+            return "W"
+        }
+    }
+
+    /// Single-character badge used inside ring-only icons when both rings share a category.
+    public var compactLetter: String {
+        switch self {
+        case .lowest:
+            return "L"
+        case .fiveHour:
+            return "5"
+        case .weekly:
+            return "W"
+        }
+    }
+}
+
+/// Identifies a single quota indicator displayed in one of the two menu bar slots.
+public struct MenuBarSlot: Sendable, Equatable, Hashable, Identifiable, CaseIterable {
+    public let category: QuotaCategory
+    public let metric: MenuBarMetric
+
+    public init(category: QuotaCategory, metric: MenuBarMetric) {
+        self.category = category
+        self.metric = metric
+    }
+
+    public static let defaultFirst = MenuBarSlot(category: .gemini, metric: .lowest)
+    public static let defaultSecond = MenuBarSlot(category: .thirdParty, metric: .lowest)
+
+    public static let allCases: [MenuBarSlot] = QuotaCategory.allCases.flatMap { category in
+        MenuBarMetric.allCases.map { metric in
+            MenuBarSlot(category: category, metric: metric)
+        }
+    }
+
+    public var id: String { rawValue }
+
+    public var rawValue: String {
+        "\(category.rawValue).\(metric.rawValue)"
+    }
+
+    public init?(rawValue: String) {
+        let parts = rawValue.split(separator: ".", maxSplits: 1)
+        guard parts.count == 2,
+              let category = QuotaCategory(rawValue: String(parts[0])),
+              let metric = MenuBarMetric(rawValue: String(parts[1])) else {
+            return nil
+        }
+        self.category = category
+        self.metric = metric
+    }
+
+    /// Human-readable label shown in the Options menu pickers.
+    public var displayName: String {
+        "\(category.pickerLabel) · \(metric.displayName)"
+    }
+
+    /// Label rendered in text-based menu bar styles (`Rings + %` and `Numbers`).
+    public func menuBarLabel(includeProvider: Bool = true, includeMetric: Bool) -> String {
+        switch (includeProvider, includeMetric) {
+        case (true, true):
+            return "\(category.shortLabel)·\(metric.shortLabel)"
+        case (true, false):
+            return category.shortLabel
+        case (false, true):
+            return metric.shortLabel
+        case (false, false):
+            return ""
+        }
+    }
+
+    /// Single-character badge rendered inside `Rings` mode icons.
+    public func ringBadge(includeProvider: Bool = true, useMetricBadge: Bool) -> String {
+        if useMetricBadge {
+            return metric.compactLetter
+        }
+        return includeProvider ? category.compactLetter : ""
     }
 }
 
@@ -329,5 +427,18 @@ public struct QuotaSnapshot: Sendable, Equatable {
         self.thirdParty = thirdParty
         self.fetchedAt = fetchedAt
         self.rawOutput = rawOutput
+    }
+
+    public func categoryQuota(for category: QuotaCategory) -> CategoryQuota? {
+        switch category {
+        case .gemini:
+            return gemini
+        case .thirdParty:
+            return thirdParty
+        }
+    }
+
+    public func percent(for slot: MenuBarSlot) -> Int? {
+        categoryQuota(for: slot.category)?.percent(for: slot.metric)
     }
 }

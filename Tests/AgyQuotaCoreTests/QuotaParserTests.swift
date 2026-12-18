@@ -164,4 +164,40 @@ final class QuotaParserTests: XCTestCase {
         XCTAssertEqual(result.snapshot.gemini?.fiveHour?.roundedPercent, 88)
         XCTAssertEqual(result.snapshot.thirdParty?.weekly?.roundedPercent, 92)
     }
+
+    func testMenuBarSlotRoundTripAndLookup() throws {
+        for slot in MenuBarSlot.allCases {
+            XCTAssertEqual(MenuBarSlot(rawValue: slot.rawValue), slot)
+        }
+        XCTAssertNil(MenuBarSlot(rawValue: "invalid"))
+        XCTAssertNil(MenuBarSlot(rawValue: "gemini.unknown"))
+
+        let sample = """
+        Quota:
+        Gemini Models          Weekly Limit Remaining     97%
+        Gemini Models          Five Hour Limit Remaining  87%
+        Claude and GPT models  Weekly Limit Remaining     100%
+        Claude and GPT models  Five Hour Limit Remaining  62%
+        """
+        let snapshot = try QuotaParser.parse(sample)
+
+        let geminiFiveHour = MenuBarSlot(category: .gemini, metric: .fiveHour)
+        let geminiWeekly = MenuBarSlot(category: .gemini, metric: .weekly)
+        let thirdPartyLowest = MenuBarSlot(category: .thirdParty, metric: .lowest)
+
+        XCTAssertEqual(snapshot.percent(for: geminiFiveHour), 87)
+        XCTAssertEqual(snapshot.percent(for: geminiWeekly), 97)
+        XCTAssertEqual(snapshot.percent(for: thirdPartyLowest), 62)
+
+        XCTAssertEqual(geminiFiveHour.menuBarLabel(includeMetric: false), "G")
+        XCTAssertEqual(geminiFiveHour.menuBarLabel(includeMetric: true), "G·5h")
+        XCTAssertEqual(geminiWeekly.menuBarLabel(includeMetric: true), "G·W")
+        XCTAssertEqual(geminiFiveHour.menuBarLabel(includeProvider: false, includeMetric: true), "5h")
+        XCTAssertEqual(geminiWeekly.menuBarLabel(includeProvider: false, includeMetric: true), "W")
+        XCTAssertEqual(thirdPartyLowest.menuBarLabel(includeProvider: false, includeMetric: false), "")
+        XCTAssertEqual(geminiFiveHour.ringBadge(useMetricBadge: false), "G")
+        XCTAssertEqual(geminiFiveHour.ringBadge(includeProvider: false, useMetricBadge: false), "")
+        XCTAssertEqual(geminiFiveHour.ringBadge(useMetricBadge: true), "5")
+        XCTAssertEqual(geminiWeekly.ringBadge(useMetricBadge: true), "W")
+    }
 }
